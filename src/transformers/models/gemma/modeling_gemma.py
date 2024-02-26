@@ -837,6 +837,7 @@ class GemmaModel(GemmaPreTrainedModel):
         output_hidden_states: Optional[bool] = None,
         return_dict: Optional[bool] = None,
         cache_position: Optional[torch.LongTensor] = None,
+        hidden_states_list: Optional[torch.Tensor] = None,
     ) -> Union[Tuple, BaseModelOutputWithPast]:
         output_attentions = output_attentions if output_attentions is not None else self.config.output_attentions
         output_hidden_states = (
@@ -886,9 +887,12 @@ class GemmaModel(GemmaPreTrainedModel):
         all_self_attns = () if output_attentions else None
         next_decoder_cache = None
 
-        for decoder_layer in self.layers:
-            if output_hidden_states:
+        if output_hidden_states:
                 all_hidden_states += (hidden_states,)
+
+        for n_layer, decoder_layer in enumerate(self.layers):
+            if hidden_states_list is not None:
+                hidden_states = hidden_states_list[n_layer].to(hidden_states)
 
             if self.gradient_checkpointing and self.training:
                 layer_outputs = self._gradient_checkpointing_func(
@@ -920,6 +924,12 @@ class GemmaModel(GemmaPreTrainedModel):
             if output_attentions:
                 all_self_attns += (layer_outputs[1],)
 
+            if output_hidden_states:
+                all_hidden_states += (hidden_states,)
+
+        if hidden_states_list is not None:
+            hidden_states = hidden_states_list[-1].to(hidden_states)
+            
         hidden_states = self.norm(hidden_states)
 
         # add hidden states from the last decoder layer
@@ -1031,6 +1041,7 @@ class GemmaForCausalLM(GemmaPreTrainedModel):
         output_hidden_states: Optional[bool] = None,
         return_dict: Optional[bool] = None,
         cache_position: Optional[torch.LongTensor] = None,
+        hidden_states_list: Optional[torch.Tensor] = None,
     ) -> Union[Tuple, CausalLMOutputWithPast]:
         r"""
         Args:
@@ -1075,6 +1086,7 @@ class GemmaForCausalLM(GemmaPreTrainedModel):
             output_hidden_states=output_hidden_states,
             return_dict=return_dict,
             cache_position=cache_position,
+            hidden_states_list=hidden_states_list,
         )
 
         hidden_states = outputs[0]
@@ -1146,7 +1158,8 @@ class GemmaForCausalLM(GemmaPreTrainedModel):
             if past_key_values:
                 position_ids = position_ids[:, -input_ids.shape[1] :]
 
-        if past_key_value := getattr(self.model.layers[0].self_attn, "past_key_value", None):
+        past_key_value = getattr(self.model.layers[0].self_attn, "past_key_value", None)
+        if past_key_value:
             # generation with static cache
             past_length = past_key_value.get_seq_length()
             input_ids = input_ids[:, past_length:]
