@@ -940,6 +940,7 @@ class MistralModel(MistralPreTrainedModel):
         output_attentions: Optional[bool] = None,
         output_hidden_states: Optional[bool] = None,
         return_dict: Optional[bool] = None,
+        hidden_states_list: Optional[torch.Tensor] = None,
     ) -> Union[Tuple, BaseModelOutputWithPast]:
         output_attentions = output_attentions if output_attentions is not None else self.config.output_attentions
         output_hidden_states = (
@@ -1024,9 +1025,12 @@ class MistralModel(MistralPreTrainedModel):
         all_self_attns = () if output_attentions else None
         next_decoder_cache = None
 
-        for decoder_layer in self.layers:
-            if output_hidden_states:
+        if output_hidden_states:
                 all_hidden_states += (hidden_states,)
+
+        for n_layer, decoder_layer in enumerate(self.layers):
+            if hidden_states_list is not None:
+                hidden_states = hidden_states_list[n_layer].to(hidden_states)
 
             if self.gradient_checkpointing and self.training:
                 layer_outputs = self._gradient_checkpointing_func(
@@ -1055,6 +1059,12 @@ class MistralModel(MistralPreTrainedModel):
 
             if output_attentions:
                 all_self_attns += (layer_outputs[1],)
+
+            if output_hidden_states:
+                all_hidden_states += (hidden_states,)
+
+        if hidden_states_list is not None:
+            hidden_states = hidden_states_list[-1].to(hidden_states)
 
         hidden_states = self.norm(hidden_states)
 
@@ -1120,6 +1130,7 @@ class MistralForCausalLM(MistralPreTrainedModel):
         output_attentions: Optional[bool] = None,
         output_hidden_states: Optional[bool] = None,
         return_dict: Optional[bool] = None,
+        hidden_states_list: Optional[torch.Tensor] = None,
     ) -> Union[Tuple, CausalLMOutputWithPast]:
         r"""
         Args:
@@ -1164,6 +1175,7 @@ class MistralForCausalLM(MistralPreTrainedModel):
             output_attentions=output_attentions,
             output_hidden_states=output_hidden_states,
             return_dict=return_dict,
+            hidden_states_list=hidden_states_list,
         )
 
         hidden_states = outputs[0]
