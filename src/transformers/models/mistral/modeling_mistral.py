@@ -941,6 +941,7 @@ class MistralModel(MistralPreTrainedModel):
         output_hidden_states: Optional[bool] = None,
         return_dict: Optional[bool] = None,
         hidden_states_list: Optional[torch.Tensor] = None,
+        callback = None,
     ) -> Union[Tuple, BaseModelOutputWithPast]:
         output_attentions = output_attentions if output_attentions is not None else self.config.output_attentions
         output_hidden_states = (
@@ -1028,6 +1029,9 @@ class MistralModel(MistralPreTrainedModel):
         if output_hidden_states:
                 all_hidden_states += (hidden_states,)
 
+        if callback is None:
+            callback = lambda n_layer, inputs, layer_outputs, device: (layer_outputs[0], layer_outputs[2 if output_attentions else 1])
+
         for n_layer, decoder_layer in enumerate(self.layers):
             if hidden_states_list is not None:
                 hidden_states = hidden_states_list[n_layer].to(hidden_states)
@@ -1052,10 +1056,24 @@ class MistralModel(MistralPreTrainedModel):
                     use_cache=use_cache,
                 )
 
-            hidden_states = layer_outputs[0]
+            # hidden_states = layer_outputs[0]
+            hidden_states, _next_decoder_cache = callback(
+                n_layer, 
+                dict(
+                    hidden_states=hidden_states,
+                    attention_mask=attention_mask,
+                    position_ids=position_ids,
+                    past_key_value=past_key_values,
+                    output_attentions=output_attentions,
+                    use_cache=use_cache,
+                ),
+                layer_outputs,
+                # decoder_layer.self_attn.q_proj.device
+                "cuda:0"
+            )
 
             if use_cache:
-                next_decoder_cache = layer_outputs[2 if output_attentions else 1]
+                next_decoder_cache = _next_decoder_cache
 
             if output_attentions:
                 all_self_attns += (layer_outputs[1],)
@@ -1131,6 +1149,7 @@ class MistralForCausalLM(MistralPreTrainedModel):
         output_hidden_states: Optional[bool] = None,
         return_dict: Optional[bool] = None,
         hidden_states_list: Optional[torch.Tensor] = None,
+        callback = None,
     ) -> Union[Tuple, CausalLMOutputWithPast]:
         r"""
         Args:
@@ -1176,6 +1195,7 @@ class MistralForCausalLM(MistralPreTrainedModel):
             output_hidden_states=output_hidden_states,
             return_dict=return_dict,
             hidden_states_list=hidden_states_list,
+            callback=callback
         )
 
         hidden_states = outputs[0]
@@ -1208,7 +1228,7 @@ class MistralForCausalLM(MistralPreTrainedModel):
         )
 
     def prepare_inputs_for_generation(
-        self, input_ids, past_key_values=None, attention_mask=None, inputs_embeds=None, **kwargs
+        self, input_ids, past_key_values=None, attention_mask=None, inputs_embeds=None,  callback=None, **kwargs
     ):
         # Omit tokens covered by past_key_values
         if past_key_values is not None:
@@ -1258,8 +1278,10 @@ class MistralForCausalLM(MistralPreTrainedModel):
             {
                 "position_ids": position_ids,
                 "past_key_values": past_key_values,
-                "use_cache": kwargs.get("use_cache"),
+                # "use_cache": kwargs.get("use_cache"),
                 "attention_mask": attention_mask,
+                "callback": callback,
+                "use_cache": False if callback is not None else None,
             }
         )
         return model_inputs

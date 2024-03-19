@@ -838,6 +838,7 @@ class GemmaModel(GemmaPreTrainedModel):
         return_dict: Optional[bool] = None,
         cache_position: Optional[torch.LongTensor] = None,
         hidden_states_list: Optional[torch.Tensor] = None,
+        callback = None,
     ) -> Union[Tuple, BaseModelOutputWithPast]:
         output_attentions = output_attentions if output_attentions is not None else self.config.output_attentions
         output_hidden_states = (
@@ -890,6 +891,9 @@ class GemmaModel(GemmaPreTrainedModel):
         if output_hidden_states:
                 all_hidden_states += (hidden_states,)
 
+        if callback is None:
+            callback = lambda n_layer, inputs, layer_outputs, device: (layer_outputs[0], layer_outputs[2 if output_attentions else 1])
+
         for n_layer, decoder_layer in enumerate(self.layers):
             if hidden_states_list is not None:
                 hidden_states = hidden_states_list[n_layer].to(hidden_states)
@@ -916,10 +920,25 @@ class GemmaModel(GemmaPreTrainedModel):
                     cache_position=cache_position,
                 )
 
-            hidden_states = layer_outputs[0]
+            # hidden_states = layer_outputs[0]
+            hidden_states, _next_decoder_cache = callback(
+                n_layer, 
+                dict(
+                    hidden_states=hidden_states,
+                    attention_mask=causal_mask,
+                    position_ids=position_ids,
+                    past_key_value=past_key_values,
+                    output_attentions=output_attentions,
+                    use_cache=use_cache,
+                    cache_position=cache_position,
+                ),
+                layer_outputs,
+                # decoder_layer.self_attn.q_proj.device
+                "cuda:0"
+            )
 
             if use_cache:
-                next_decoder_cache = layer_outputs[2 if output_attentions else 1]
+                next_decoder_cache = _next_decoder_cache
 
             if output_attentions:
                 all_self_attns += (layer_outputs[1],)
@@ -1042,6 +1061,7 @@ class GemmaForCausalLM(GemmaPreTrainedModel):
         return_dict: Optional[bool] = None,
         cache_position: Optional[torch.LongTensor] = None,
         hidden_states_list: Optional[torch.Tensor] = None,
+        callback = None,
     ) -> Union[Tuple, CausalLMOutputWithPast]:
         r"""
         Args:
@@ -1087,6 +1107,7 @@ class GemmaForCausalLM(GemmaPreTrainedModel):
             return_dict=return_dict,
             cache_position=cache_position,
             hidden_states_list=hidden_states_list,
+            callback=callback
         )
 
         hidden_states = outputs[0]
@@ -1118,7 +1139,7 @@ class GemmaForCausalLM(GemmaPreTrainedModel):
         )
 
     def prepare_inputs_for_generation(
-        self, input_ids, past_key_values=None, attention_mask=None, inputs_embeds=None, **kwargs
+        self, input_ids, past_key_values=None, attention_mask=None, inputs_embeds=None, callback=None, **kwargs
     ):
         past_length = 0
         if past_key_values is not None:
@@ -1184,8 +1205,10 @@ class GemmaForCausalLM(GemmaPreTrainedModel):
                 "position_ids": position_ids,
                 "cache_position": cache_position,
                 "past_key_values": past_key_values,
-                "use_cache": kwargs.get("use_cache"),
+                # "use_cache": kwargs.get("use_cache"),
                 "attention_mask": attention_mask,
+                "callback": callback,
+                "use_cache": False if callback is not None else kwargs.get("use_cache"),
             }
         )
         return model_inputs
