@@ -995,7 +995,7 @@ class LlamaModel(LlamaPreTrainedModel):
             all_hidden_states += (hidden_states,)
 
         if callback is None:
-            callback = lambda n_layer, inputs, layer_outputs, device: (layer_outputs[0], layer_outputs[2 if output_attentions else 1])
+            callback = lambda n_layer, inputs, layer_outputs, device: (layer_outputs[0], layer_outputs[2 if output_attentions else 1] if len(layer_outputs) > 1 else None)
 
         for n_layer, decoder_layer in enumerate(self.layers):
             if hidden_states_list is not None:
