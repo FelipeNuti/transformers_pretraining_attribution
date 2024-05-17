@@ -2291,11 +2291,11 @@ class PreTrainedTokenizerBase(SpecialTokensMixin, PushToHubMixin):
                 "Please check that the provided vocabulary is accessible and not corrupted."
             )
 
-        if added_tokens_decoder != {} and max(list(added_tokens_decoder.keys())[-1], 0) > tokenizer.vocab_size:
-            logger.warning_advice(
-                "Special tokens have been added in the vocabulary, make sure the associated word embeddings are"
-                " fine-tuned or trained."
-            )
+        # if added_tokens_decoder != {} and max(list(added_tokens_decoder.keys())[-1], 0) > tokenizer.vocab_size:
+        #     logger.warning_advice(
+        #         "Special tokens have been added in the vocabulary, make sure the associated word embeddings are"
+        #         " fine-tuned or trained."
+        #     )
         return tokenizer
 
     @staticmethod
